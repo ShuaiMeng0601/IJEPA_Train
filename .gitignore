@@ -1,0 +1,21 @@
+# Data
+mini_bewo/
+*.wav
+*.jsonl
+
+# Checkpoints
+checkpoints/
+*.ckpt
+*.pt
+*.pth
+
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.env
+wandb/
+lightning_logs/

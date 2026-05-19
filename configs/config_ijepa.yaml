@@ -1,0 +1,152 @@
+# ==========================================================================
+# Unified config for two-stage I-JEPA binaural audio training
+#
+# Stage 1 (pre-training):  python train_ijepa.py   --config configs/config_ijepa.yaml
+# Stage 2 (fine-tuning):   python train_encoder.py --config configs/config_ijepa.yaml
+# ==========================================================================
+
+# ------------------------------------------------------------------
+# Model architecture  (shared by both stages)
+# ------------------------------------------------------------------
+
+downsampler:
+  type: "stft"        # "wf" | "stft" | "stft_v2"
+
+  wf:
+    in_channels: 2
+    channels: 128
+    latent_dim: 768
+    c_mults: [1, 2, 4, 8, 16]
+    strides: [3, 4, 4, 4, 5]
+    use_snake: False
+
+  stft:
+    channels: 192
+    latent_dim: 768
+    c_mults: [1, 2, 4]
+    strides: [4, 4, 4]
+    num_blocks: 2
+    n_fft: 64
+    hop_length: 15
+    use_snake: False
+
+encoder:
+  qwen_pretrained_id: "Atotti/Qwen3-Omni-Captioner-AudioTransformer"
+  attn_implementation: "flash_attention_2"
+  output_dim: 768
+
+# Used by train_encoder.py (stage 2) and by BEWODataModule tokenizer in both stages
+decoder:
+  tokenizer_id: "Qwen/Qwen3-Omni-30B-A3B-Captioner"
+  d_model: 768
+  nhead: 12
+  num_layers: 8
+  dim_feedforward: 3072
+  max_seq_len: 512
+  max_source_len: 1500
+  dropout: 0.0
+
+# ------------------------------------------------------------------
+# I-JEPA specific  (stage 1 only, ignored by train_encoder.py)
+# ------------------------------------------------------------------
+
+ijepa:
+  mask_ratio: 0.75
+
+  ema_momentum_start: 0.996
+  ema_momentum_end:   1.0
+
+  predictor:
+    dim: 768
+    depth: 6
+    num_heads: 12
+    mlp_ratio: 4.0
+    max_seq_len: 1500
+    dropout: 0.0
+
+# ------------------------------------------------------------------
+# Data  (shared by both stages)
+# ------------------------------------------------------------------
+
+data:
+  loader: "bewo"           # "bewo" | "wds"
+
+  # ── bewo loader ──────────────────────────────────────────────────
+  data_root: "/path/to/BEWO-1M"
+  annotation_root: "/path/to/BEWO-1M/Annotations"
+  sample_rate: 48000
+  num_workers: 8
+  pin_memory: true
+  persistent_workers: true
+  prefetch_factor: 2
+
+  # ── wds loader (fill if loader: "wds") ───────────────────────────
+  # train_tar_dirs: ["/path/to/train/shards"]
+  # val_tar_dirs:   ["/path/to/val/shards"]
+  # shuffle_buffer: 10000
+  # epoch_length: 50000
+
+# ------------------------------------------------------------------
+# Training  (split by stage to allow different hyperparameters)
+# ------------------------------------------------------------------
+
+training:
+
+  # ── Stage 1: I-JEPA pre-training (train_ijepa.py) ────────────────
+  pretrain:
+    batch_size: 32
+    accumulate_grad_batches: 2
+    max_steps: 200000
+    precision: "bf16-mixed"
+    gradient_clip_val: 1.0
+    val_check_interval: 2000
+    accelerator: "gpu"
+    devices: [0, 1]
+    strategy: "ddp"
+
+    optimizer:
+      lr: 1.0e-4
+      initial_lr: 1.0e-6
+      betas: [0.9, 0.999]
+      weight_decay: 1.0e-6
+
+    scheduler:
+      warmup_steps: 2000
+
+  # ── Stage 2: supervised fine-tuning (train_encoder.py) ───────────
+  finetune:
+    batch_size: 64
+    accumulate_grad_batches: 1
+    max_steps: 1000000
+    precision: "bf16-mixed"
+    gradient_clip_val: 1.0
+    val_check_interval: 1000
+    accelerator: "gpu"
+    devices: [0, 1]
+    strategy: "ddp"
+
+    optimizer:
+      lr: 1.0e-4
+      initial_lr: 1.0e-6
+      betas: [0.9, 0.999]
+      weight_decay: 1.0e-6
+
+    scheduler:
+      warmup_steps: 2000
+
+    demo:
+      num_demos: 4
+
+# ------------------------------------------------------------------
+# Checkpointing & logging  (shared by both stages)
+# ------------------------------------------------------------------
+
+checkpoint:
+  dir: "/path/to/checkpoints"
+  ckpt_path: null                  # Lightning full resume (either stage)
+  ijepa_pretrained_ckpt: null      # stage 2 only: path to stage 1 output ckpt
+
+wandb:
+  project: "AURA-IJEPA"
+  run_name: null                   # set per run, e.g. "pretrain-v1" / "finetune-v1"
+  save_dir: "/path/to/wandb"

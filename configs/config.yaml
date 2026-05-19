@@ -1,0 +1,92 @@
+# ------------------------------------------------------------------
+# Model architecture
+# ------------------------------------------------------------------
+
+downsampler:
+  type: "stft"       # "wf" | "stft"
+
+  wf:
+    in_channels: 2
+    channels: 128
+    latent_dim: 768
+    c_mults: [1, 2, 4, 8, 16]
+    strides: [3, 4, 4, 4, 5]
+    use_snake: False
+
+  stft:
+    channels: 192
+    latent_dim: 768
+    c_mults: [1, 2, 4]
+    strides: [4, 4, 4]
+    num_blocks: 2
+    n_fft: 64
+    hop_length: 15
+    use_snake: False
+
+encoder:
+  qwen_pretrained_id: "Atotti/Qwen3-Omni-Captioner-AudioTransformer"
+  attn_implementation: "flash_attention_2"
+  output_dim: 768
+
+decoder:
+  tokenizer_id: "Qwen/Qwen3-Omni-30B-A3B-Captioner"
+  d_model: 768
+  nhead: 12
+  num_layers: 8
+  dim_feedforward: 3072
+  max_seq_len: 512
+  max_source_len: 1500
+  dropout: 0.0
+
+# ------------------------------------------------------------------
+# Data
+# ------------------------------------------------------------------
+
+data:
+  data_root: "/home/louis/dataset/BEWO-1M"
+  annotation_root: "/home/louis/dataset/BEWO-1M/Annotations-Fixed"
+  sample_rate: 48000
+  num_workers: 4
+  pin_memory: true
+  persistent_workers: False
+  prefetch_factor: 2
+
+# ------------------------------------------------------------------
+# Training
+# ------------------------------------------------------------------
+
+training:
+  batch_size: 64
+  accumulate_grad_batches: 1
+  max_steps: 1000000
+  precision: "bf16-mixed"
+  gradient_clip_val: 1.0
+  val_check_interval: 1000
+  accelerator: "gpu"
+  devices: [0, 1]
+  strategy: "ddp"
+
+  optimizer:
+    lr: 1.0e-4
+    initial_lr: 1.0e-6
+    betas: [0.9, 0.999]
+    weight_decay: 1.0e-6
+
+  scheduler:
+    warmup_steps: 2000
+
+  demo:
+    num_demos: 4
+
+# ------------------------------------------------------------------
+# Checkpointing & logging
+# ------------------------------------------------------------------
+
+checkpoint:
+  dir: "/home/louis/saved_models"
+  ckpt_path: null              # set to resume from a Lightning checkpoint
+
+wandb:
+  project: "AURA"
+  run_name: "1st"               # display name for the W&B run
+  save_dir: "/home/louis/"
